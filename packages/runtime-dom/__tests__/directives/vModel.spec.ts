@@ -713,6 +713,76 @@ describe('vModel', () => {
     expect(bar.checked).toEqual(false)
   })
 
+  it.each([
+    { name: 'non-empty', option: ['warehouse-7', 'sku-42'] },
+    { name: 'empty', option: [] },
+  ])('should toggle a $name array-valued checkbox', async ({ option }) => {
+    const selected = ref<string[][]>([])
+    const { code } = compile(
+      '<input type="checkbox" v-model="selected" :value="option">',
+      { prefixIdentifiers: true },
+    )
+    render(
+      h({
+        setup: () => ({ selected, option }),
+        render: new Function('Vue', code)(runtimeDom),
+      }),
+      root,
+    )
+    const input = root.querySelector('input') as HTMLInputElement
+
+    expect(input.checked).toBe(false)
+    for (let i = 0; i < 2; i++) {
+      input.checked = true
+      triggerEvent('change', input)
+      await nextTick()
+      expect(selected.value).toEqual([option])
+      expect(input.checked).toBe(true)
+
+      input.checked = false
+      triggerEvent('change', input)
+      await nextTick()
+      expect(selected.value).toEqual([])
+      expect(input.checked).toBe(false)
+    }
+  })
+
+  it('should select and deselect multiple array-valued checkboxes', async () => {
+    const first = ['warehouse-7', 'sku-42']
+    const second = ['warehouse-7', 'sku-43']
+    const selected = ref<string[][]>([])
+    const { code } = compile(
+      `<input type="checkbox" v-model="selected" :value="first">
+      <input type="checkbox" v-model="selected" :value="second">`,
+      { prefixIdentifiers: true },
+    )
+    render(
+      h({
+        setup: () => ({ selected, first, second }),
+        render: new Function('Vue', code)(runtimeDom),
+      }),
+      root,
+    )
+    const [firstInput, secondInput] = root.querySelectorAll('input')
+
+    firstInput.checked = true
+    triggerEvent('change', firstInput)
+    await nextTick()
+    secondInput.checked = true
+    triggerEvent('change', secondInput)
+    await nextTick()
+    expect(selected.value).toEqual([first, second])
+    expect(firstInput.checked).toBe(true)
+    expect(secondInput.checked).toBe(true)
+
+    firstInput.checked = false
+    triggerEvent('change', firstInput)
+    await nextTick()
+    expect(selected.value).toEqual([second])
+    expect(firstInput.checked).toBe(false)
+    expect(secondInput.checked).toBe(true)
+  })
+
   it(`should support Set as a checkbox model`, async () => {
     const component = defineComponent({
       data() {
