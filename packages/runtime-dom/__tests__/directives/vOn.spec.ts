@@ -1,5 +1,13 @@
 import { patchEvent } from '../../src/modules/events'
-import { withKeys, withModifiers } from '@vue/runtime-dom'
+import {
+  createApp,
+  nextTick,
+  ref,
+  withKeys,
+  withModifiers,
+} from '@vue/runtime-dom'
+import * as runtimeDom from '@vue/runtime-dom'
+import { compile } from '@vue/compiler-dom'
 
 function triggerEvent(
   target: Element,
@@ -175,4 +183,71 @@ describe('runtime-dom: v-on directive', () => {
       expect(handler2).toBe(undefined)
     }).not.toThrow()
   })
+
+  it.each([
+    {
+      template:
+        '<input v-for="row in rows" :key="row.id" @keyup.enter="row.handler">',
+      absent: undefined,
+      key: 'Enter',
+      preventsDefault: false,
+    },
+    {
+      template:
+        '<Rows :rows="rows" v-slot="{ row }"><input @keyup.esc.prevent="row.handler"></Rows>',
+      absent: null,
+      key: 'Escape',
+      preventsDefault: true,
+    },
+  ])(
+    'should support optional keyboard handlers in $template',
+    async ({ template, absent, key, preventsDefault }) => {
+      const compileRender = (template: string) =>
+        new Function(
+          'Vue',
+          compile(template, { prefixIdentifiers: true }).code,
+        )(runtimeDom)
+      const handler = vi.fn()
+      const rows = ref([
+        { id: 1, handler: absent },
+        { id: 2, handler },
+      ])
+      const root = document.createElement('div')
+      const app = createApp({
+        components: {
+          Rows: {
+            props: ['rows'],
+            render: compileRender(
+              '<slot v-for="row in rows" :key="row.id" :row="row" />',
+            ),
+          },
+        },
+        setup: () => ({ rows }),
+        render: compileRender(template),
+      })
+      const onError = vi.fn()
+      app.config.errorHandler = onError
+      app.mount(root)
+
+      expect(onError).not.toHaveBeenCalled()
+      expect(root.querySelectorAll('input')).toHaveLength(2)
+      const [first, second] = root.querySelectorAll('input')
+      const keyup = (target: Element, key: string) =>
+        triggerEvent(target, 'keyup', event => (event.key = key))
+
+      expect(keyup(first, key).defaultPrevented).toBe(false)
+      expect(keyup(second, 'Tab').defaultPrevented).toBe(false)
+      expect(handler).not.toHaveBeenCalled()
+      expect(keyup(second, key).defaultPrevented).toBe(preventsDefault)
+      expect(handler).toHaveBeenCalledTimes(1)
+
+      rows.value[0].handler = handler
+      rows.value[1].handler = absent
+      await nextTick()
+      expect(keyup(first, key).defaultPrevented).toBe(preventsDefault)
+      expect(keyup(second, key).defaultPrevented).toBe(false)
+      expect(handler).toHaveBeenCalledTimes(2)
+      expect(onError).not.toHaveBeenCalled()
+    },
+  )
 })
